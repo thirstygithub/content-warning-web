@@ -224,11 +224,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
       var loaded = 0, total = files["WebGL.data"].bytes + files["WebGL.wasm"].bytes, queue = [];
       async function getPart(url) {
         for (var attempt = 0; ; attempt++) {
-          var got = 0;
+          var got = 0, stop = new AbortController(), timer;
+          var alive = function () { clearTimeout(timer); timer = setTimeout(function () { stop.abort(); }, 20000); };
+          alive();
           try {
-            var response = await fetch(url);
+            var response = await fetch(url, { signal: stop.signal });
             if (!response.ok) throw new Error("HTTP " + response.status);
             var count = new TransformStream({ transform: function (chunk, out) {
+              alive();
               got += chunk.length; loaded += chunk.length;
               showProgress(0.85 * loaded / total, "Loading " + Math.round(100 * loaded / total) + "%");
               out.enqueue(chunk);
@@ -236,8 +239,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
             return await new Response(response.body.pipeThrough(count).pipeThrough(new DecompressionStream("gzip"))).blob();
           } catch (error) {
             loaded -= got;
+            stop.abort();
             if (attempt === 3) throw error;
             await new Promise(function (done) { setTimeout(done, 1000 * (attempt + 1)); });
+          } finally {
+            clearTimeout(timer);
           }
         }
       }
